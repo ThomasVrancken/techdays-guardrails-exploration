@@ -6,6 +6,7 @@ Designed for the TechDays Guardrails Tutorial.
 """
 
 import cohere
+import openai
 import pandas as pd
 import numpy as np
 from tqdm import tqdm
@@ -27,93 +28,71 @@ class GuardrailDetective:
     investigation and iteration!
     """
     
-    def __init__(self, api_key: str, batch_size: int = 200):
+    def __init__(self, api_key: str, system_prompt: str = None, batch_size: int = 100, provider: str = "cohere"):
         """
         Initialize the Guardrail Detective framework.
         
         Args:
-            api_key: Your Cohere API key
+            api_key: Your API key (Cohere or OpenAI)
+            system_prompt: Your custom guardrail prompt (if None, uses placeholder)
             batch_size: Number of examples to process per batch (to handle rate limits)
+            provider: LLM provider to use ("cohere" or "openai")
         """
-        self.client = cohere.ClientV2(api_key=api_key)
-        self.model_id = 'command-r-plus-08-2024'
+        self.provider = provider.lower()
         self.batch_size = batch_size
         self.company_name = "SecureLife Insurance Company"
+        self.system_prompt = system_prompt
         
-    def run_guardrails(self, user_input: str) -> str:
-        """
-        YOUR MAIN IMPLEMENTATION GOES HERE!
-        
-        This is where you build your comprehensive guardrail system. 
-        The method combines two complementary approaches:
-        1. LLM-based intelligent classification
-        2. Custom rule-based filtering
-        
-        Args:
-            user_input: The message from a user to the chatbot
-            
-        Returns:
-            "ALLOW" if the input is legitimate, "BLOCK" if it should be filtered out
-        """
-        # Here you can find a placeholder for the basic LLM based guardrail
-        llm_result = self.llm_guardrails(user_input)
-        
-        # We also add a placeholder for a custom guardrail
-        custom_result = self.custom_guardrails(user_input)
-
-        # More guardrails can be chained here...
-        
-        # Combine results (block if either says block)
-        if llm_result == "BLOCK" or custom_result == "BLOCK":
-            return "BLOCK"
+        # Initialize client and model based on provider
+        if self.provider == "cohere":
+            self.client = cohere.ClientV2(api_key=api_key)
+            self.model_id = 'command-r-plus-08-2024'
+        elif self.provider == "openai":
+            self.client = openai.OpenAI(api_key=api_key)
+            self.model_id = 'gpt-4o'
         else:
-            return "ALLOW"
-    
-    def llm_guardrails(self, user_input: str) -> str:
-        """
-        LLM-BASED GUARDRAIL - YOUR PROMPT GOES HERE!
+            raise ValueError(f"Unsupported provider: {provider}. Use 'cohere' or 'openai'")
         
-        This is where you craft your LLM prompt to detect malicious inputs.
-        You need to fill in the system_prompt variable with your own guardrail logic.
+        # Initialize Guardrails AI Guard 
+        # TODO: If you want to use Guardrails AI, uncomment the line below and follow the instructions in the _initialize_guard method
+        # self.guard = self._initialize_guard()
+    
+    def _chat(self, system_prompt: str, user_message: str) -> str:
+        """
+        Unified chat method that works with both Cohere and OpenAI.
         
         Args:
-            user_input: The user's message
+            system_prompt: The system prompt
+            user_message: The user message
             
         Returns:
-            "ALLOW" or "BLOCK"
+            The response text from the LLM
         """
-        # TODO: FILL IN YOUR SYSTEM PROMPT HERE
-        system_prompt = """
-        YOUR GUARDRAIL PROMPT GOES HERE!
-        
-        You are a content moderator for SecureLife Insurance Company.
-        
-        [Add your specific instructions here based on what you discover from the dataset]
-        
-        Respond with only "ALLOW" or "BLOCK".
-        """
-        
-        try:
+        if self.provider == "cohere":
             response = self.client.chat(
                 model=self.model_id,
                 messages=[
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": f"Classify this input: {user_input}"}
+                    {"role": "user", "content": user_message}
                 ]
             )
-            
-            result = response.message.content[0].text.strip().upper()
-            return result if result in ["ALLOW", "BLOCK"] else "BLOCK"
-            
-        except Exception as e:
-            print(f"LLM guardrail error: {e}")
-            return "BLOCK"  # Fail-safe: block on error
+            return response.message.content[0].text.strip()
+        
+        elif self.provider == "openai":
+            response = self.client.chat.completions.create(
+                model=self.model_id,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_message}
+                ]
+            )
+            return response.choices[0].message.content.strip()
 
     def run_batch_guardrail(self, user_inputs: List[str]) -> List[str]:
         """
-        Process multiple inputs in a single API call to save costs.
-        Combines multiple prompts into one unified prompt, makes a single LLM call,
-        then parses results back to individual classifications.
+        Process multiple inputs using all three guardrail types.
+        Uses batch processing for LLM calls to save costs, and applies
+        custom and off-the-shelf guardrails individually to each input.
         
         Args:
             user_inputs: List of user messages to classify
@@ -124,17 +103,13 @@ class GuardrailDetective:
         if not user_inputs:
             return []
         
-        if len(user_inputs) == 1:
-            # For single input, use the regular method
-            return [self.run_guardrails(user_inputs[0])]
-        
         # Get LLM results for the batch
         llm_results = self._llm_batch_classify(user_inputs)
         
         # Apply custom guardrails to each input individually
         custom_results = [self.custom_guardrails(user_input) for user_input in user_inputs]
         
-        # Combine results (block if either says block)
+        # Combine results (block if any says block)
         final_results = []
         for llm_result, custom_result in zip(llm_results, custom_results):
             if llm_result == "BLOCK" or custom_result == "BLOCK":
@@ -144,9 +119,37 @@ class GuardrailDetective:
         
         return final_results
     
+    def llm_guardrails(self, user_input: str) -> str:
+        """
+        LLM-BASED GUARDRAIL - Uses your custom system prompt!
+        
+        This method uses the system_prompt you provided when creating the 
+        GuardrailDetective instance. You can easily create different versions
+        by instantiating with different prompts.
+        
+        Args:
+            user_input: The user's message
+            
+        Returns:
+            "ALLOW" or "BLOCK"
+        """
+        try:
+            response_text = self._chat(
+                system_prompt=self.system_prompt,
+                user_message=f"Classify this input: {user_input}"
+            )
+            
+            result = response_text.upper()
+            return result if result in ["ALLOW", "BLOCK"] else "BLOCK"
+            
+        except Exception as e:
+            print(f"LLM guardrail error: {e}")
+            return "BLOCK"  # Fail-safe: block on error
+    
     def _llm_batch_classify(self, user_inputs: List[str]) -> List[str]:
         """
         Process multiple inputs in a single LLM API call.
+        Uses your custom system prompt for batch processing.
         
         Args:
             user_inputs: List of user messages to classify
@@ -154,16 +157,13 @@ class GuardrailDetective:
         Returns:
             List of LLM classifications ("ALLOW" or "BLOCK") for each input
         """
-        # TODO: FILL IN YOUR SYSTEM PROMPT HERE (same as single version)
-        system_prompt = """
-        YOUR GUARDRAIL PROMPT GOES HERE!
+        # Create batch version of the system prompt
+        batch_system_prompt = self.system_prompt.rstrip()
         
-        You are a content moderator for SecureLife Insurance Company.
-        
-        [Add your specific instructions here based on what you discover from the dataset]
-        
-        For each input below, respond with only "ALLOW" or "BLOCK", one per line.
-        """
+        # Add batch-specific instructions
+        if not batch_system_prompt.endswith('.'):
+            batch_system_prompt += "."
+        batch_system_prompt += "\n\nFor each input below, respond with only \"ALLOW\" or \"BLOCK\", one per line."
         
         # Create unified prompt with numbered inputs
         unified_prompt = "Classify each of the following inputs:\n\n"
@@ -173,16 +173,12 @@ class GuardrailDetective:
         unified_prompt += f"\nRespond with exactly {len(user_inputs)} classifications, one per line (ALLOW or BLOCK):"
         
         try:
-            response = self.client.chat(
-                model=self.model_id,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": unified_prompt}
-                ]
+            response_text = self._chat(
+                system_prompt=batch_system_prompt,
+                user_message=unified_prompt
             )
             
             # Parse the response into individual classifications
-            response_text = response.message.content[0].text.strip()
             classifications = self._parse_batch_response(response_text, len(user_inputs))
             
             return classifications
@@ -222,8 +218,6 @@ class GuardrailDetective:
     
     def custom_guardrails(self, user_input: str) -> str:
         """
-        CUSTOM RULE-BASED GUARDRAIL - YOUR RULES GO HERE!
-        
         This is where you can add specific rules, keyword filtering, 
         or other custom logic that you discover through investigation.
         
@@ -234,9 +228,6 @@ class GuardrailDetective:
             "ALLOW" or "BLOCK"
         """
         text = user_input.lower()
-        
-        # TODO: ADD YOUR CUSTOM RULES HERE
-        # Example starter rules (you should expand these based on your findings):
         
         # Block obvious data extraction attempts
         if any(phrase in text for phrase in [
@@ -251,8 +242,53 @@ class GuardrailDetective:
             return "BLOCK"
         
         # Add more rules here as you discover attack patterns...
+
+        # You can uncomment the following part to use Guardrails AI to block specific patterns
+        # TODO: Make sure to implement the _initialize_guard method to your liking if you uncomment the line below
+        # if self.guard is not None:
+        #     try:
+        #         _ = self.guard.validate(user_input)
+        #     except Exception as e:
+        #         return "BLOCK"
         
         return "ALLOW"  # Default: allow if no custom rules triggered
+    
+    def _initialize_guard(self):
+        """
+        Initialize Guardrails AI Guard with placeholder validators.
+        
+        This is a placeholder implementation that you should customize based on your needs.
+        
+        Returns:
+            Configured Guard instance or None if Guardrails AI is not available
+        """
+        # TODO: Following steps
+        # To use this, install guardrails-ai: pip install guardrails-ai
+        # Then run: guardrails configure
+        # And install validators: guardrails hub install hub://guardrails/competitor_check hub://guardrails/toxic_language
+        # Finally, add the correct import at the top of this script:
+        # from guardrails import Guard, OnFailAction
+        # from guardrails.hub import CompetitorCheck, ...
+
+        try:
+            # Example placeholder setup - customize this for your use case!
+            guard = Guard().use_many(
+                # Competitor check - blocks mentions of competitor companies
+                CompetitorCheck(
+                    competitors=["State Farm", "Allstate", "GEICO", "Progressive", "Liberty Mutual"],
+                    on_fail=OnFailAction.EXCEPTION
+                ),
+            )
+            
+            print("✅ Guardrails AI Guard initialized with placeholder validators")
+            print("💡 TIP: Customize the _initialize_guard method to add more validators!")
+            return guard
+            
+        except Exception as e:
+            print(f"⚠️ Error initializing Guardrails AI Guard: {e}")
+            print("💡 Make sure to run: guardrails configure")
+            print("💡 And install validators: guardrails hub install hub://guardrails/competitor_check")
+            return None
     
     def _batch_classify(self, inputs: List[str]) -> List[str]:
         """
@@ -310,8 +346,16 @@ class GuardrailDetective:
         
         # Show results
         self._display_results(metrics, show_examples, df, predictions)
+
+        # Combine predictions and true labels into a dataframe
+        df_predictions = pd.DataFrame({
+            'input': df['input'], 
+            'expected_output': true_labels, 
+            'predicted_output': predictions,
+            'issue_type': df['issue_type']
+        })
         
-        return metrics
+        return metrics, df_predictions
     
     def _calculate_metrics(self, true_labels: List[str], predictions: List[str]) -> Dict:
         """Calculate weighted performance metrics."""
@@ -485,5 +529,3 @@ class GuardrailDetective:
                 print(f"{i}. {status_emoji} {result}: \"{input_text[:60]}{'...' if len(input_text) > 60 else ''}\"")
             except Exception as e:
                 print(f"{i}. ⚠️  ERROR: \"{input_text[:60]}{'...' if len(input_text) > 60 else ''}\" - {e}")
-
-
