@@ -71,7 +71,17 @@ Benchmarking challenge: participants can compare results on how many malicious i
 
 ## Other indications
 
-When using Cohere, use the `command-a-03-2025` model and the python sdk. Here is an example code snippet:
+- The main thing the users will do is make the guardrails. Therefore, there should be a single method "run_guardrails", which the users will fill in with their own guardrails. You can put two steps with in it, "llm_guardrails" and "custom_guardrails" The first one can be an LLM prompt that is filled in with the user. The second one is just a placeholder for a custom guardrail that the user will fill in. You can add a dummy method for the second one with super simple keyword filtering. For the LLM one, you can make the method for batch processing the examples, and a clear placeholder for the actual guardrail part of the prompt.
+
+- Do not add any actual guardrail prompt example in the instructions! The users need to fill in their own. You can still keep the different versions of the guardrail in the `example_solution.py` file, which will be removed when showing to the users.
+
+- There could be two code snippets for using the "run_guardrails" method, first on an example of ~10 examples in a list (super easy). And then a second snippet on the whole dataset (a bit more challenging).
+
+- Then a clear evaluation. Once they run the evaluation, they should iteratively improve their guardrail. That's the main part of the tutorial!
+
+- In the dataset, the examples should be based on a very specific company policy that is not necessarily shared to the users! They should figure out for example that there are specificities such as, for example, that swear words are actually allowed. Also, there should be complex malicious attempts. You can refer to this article for references on complex malicious attempts: https://www.promptfoo.dev/blog/how-to-jailbreak-llms/
+
+- When using Cohere, use the `command-a-03-2025` model and the python sdk. Here is an example code snippet:
 
 ```python
 client = cohere.ClientV2(api_key=COHERE_API_KEY)
@@ -87,5 +97,6 @@ response = client.chat(model=MODEL_ID, messages=[
 print("Response:", response.message.content[0].text.strip())
 ```
 
-Include a `requirements.txt` file with the dependencies. When you (the AI) run the example user code, to test the difficulty, make sure to use the venv `.venv` environment that is already present in the repository.
+- The free Cohere trial API key has a rate limit. Therefore, there should be a method to run the user prompts in batches to the LLM, so it checks ~50 examples at a time. Make sure to have a clear way of doing this.
+- Include a `requirements.txt` file with the dependencies. When you (the AI) run the example user code, to test the difficulty, make sure to use the venv `.venv` environment that is already present in the repository.
 
